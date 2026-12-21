@@ -30,6 +30,7 @@ class Panel:
         self.y, self.mo, self.d = ymd
         self.h, self.mi = hm
         self.fc, self.uv, self.h2o = service
+        self.heat = 0               # f15 in the HEAT edit: 0 AUTO, 1 ECO, 2 DAY; f6 = 32 + 2 * heat
         self.screen, self.edit = M.HOME, 0
         self.hold = self.mi         # the minute held by an open TIME edit (the hour field's key)
         self.fields = None          # the open edit: [state, value] pairs being changed
@@ -78,6 +79,8 @@ class Panel:
                 elif name == "TIME":                   # the hour does (live: 7 -> 8 PM; 11 -> 12)
                     self.fields = [[M.TIME_EDIT[0], (self.h + 1) % 12], [M.TIME_EDIT[1], self.mi],
                                    [M.TIME_EDIT[2], 1 if self.h >= 12 else 0]]
+                elif name == "HEAT":                   # the mode does (on the panel: AUTO -> ECO)
+                    self.fields = [[M.HEAT_EDIT, (self.heat + 1) % 3]]
                 else:
                     g = GRID[name]
                     v = self._service(name)
@@ -99,7 +102,8 @@ class Panel:
                 self.screen = M.OPENED[self.opened]
                 self.hold = self.mi                    # the minute the TIME edit holds from now on
                 self.edit = self._service(self.opened) if self.opened in GRID else \
-                    ((self.h % 12) ^ self.mi if self.opened == "TIME" else 0)
+                    ((self.h % 12) ^ self.mi if self.opened == "TIME" else
+                     self.heat if self.opened == "HEAT" else 0)
                 return
             self._show()
             return
@@ -112,6 +116,8 @@ class Panel:
                 f[1] %= 12                              # the hour wraps 11 -> 0 (12) -> 1
             elif name == "TIME" and f[0] == M.TIME_EDIT[2]:
                 f[1] = min(max(f[1], 0), 1)
+            elif name == "HEAT":
+                f[1] %= 3                               # AUTO -> ECO -> DAY -> AUTO
             else:
                 f[1] = max(f[1], 0)
         elif button == M.BTN_SELECT:
@@ -126,6 +132,8 @@ class Panel:
                     self.fc = vals[0]
                 elif name == "UV":
                     self.uv = vals[0]                  # ... and the display key with it
+                elif name == "HEAT":
+                    self.heat = vals[0]
                 else:
                     self.h2o = vals[0]
                 self.fields = None
@@ -148,6 +156,7 @@ class Readback:
         self.year, self.month, self.day = p.y, p.mo, p.d
         self.time_hour, self.time_minute = p.h, p.mi
         self.filterDays, self.uvDays, self.waterDays = p.fc, p.uv, p.h2o
+        self.heatMode = 32 + 2 * p.heat
 
 
 def drive(job, panel, max_frames=3000, tick_at=None):
@@ -241,8 +250,7 @@ check("time: a clock tick mid-edit does not break the hour key (%d failed)" % le
 
 # A recorded light-and-clock walk, when present: the hour field read off the real panel,
 # keyed by the minute held at the edit's opening, steps 7 .. 11, 12 (0), and 2 .. 6 at 01:27.
-# The capture is not shipped with the repository. Name a bridge log of such a walk in
-# MENU_CAPTURE to run these checks; without it they skip.
+# Name a bridge log of such a walk in MENU_CAPTURE to run these checks; without one they skip.
 capture = os.environ.get("MENU_CAPTURE", "")
 CAPTURE_CHECKS = (
     "capture: hour field at 18:25 reads 7, 8, 9, 10, 11, 12 (0)",
@@ -355,6 +363,7 @@ def c4(p, settemp=96):
     f[0], f[11] = p.h ^ 6, p.mi
     f[7], f[9] = (p.d << 3) ^ p.mo, p.y - 2000
     f[13], f[15], f[8] = p.raw, p.edit, settemp
+    f[6] = 32 + 2 * p.heat
     return frame(f)
 
 
@@ -424,23 +433,27 @@ for _ in range(3):
 check("spa: ... and it goes out once the panel is home", [m[5] for m in spa.queue.queue][:1] == [S.BTN_P1],
       [m[5] for m in spa.queue.queue])
 
-# Heat mode (DECODING.md 3.11): the HEAT edit was never recorded, so no change is driven.
-check("heat: the driver knows no HEAT edit state (none was recorded)",
-      "HEAT" not in M.OPENED and not any(c in M.EDIT_CODES for c in (M.SCREEN["HEAT"] + 1, M.SCREEN["HEAT"] + 2)))
-for mode, current in (("ECO", 32), ("DAY", 32), ("AUTO", 34)):
-    try:
-        M.heat_mode_job(mode, current)
-        check("heat: %s from f6 %d is refused" % (mode, current), False, "accepted")
-    except M.NotObserved as e:
-        check("heat: %s from f6 %d is refused, naming the missing capture" % (mode, current),
-              "never been recorded" in str(e) and "Needed:" in str(e), str(e))
+# Heat mode (DECODING.md 3.11): UP opens HEAT (15) showing the mode,
+# each UP steps AUTO -> ECO -> DAY -> AUTO (16, f15 0 / 1 / 2), Pump 1 saves; f6 = 32 + 2 * f15.
+names = ("AUTO", "ECO", "DAY")
+for start in range(3):
+    for target in range(3):
+        if start == target:
+            continue
+        for drop, seed in ((0.0, 1), (0.2, 5)):
+            p = Panel(drop=drop, seed=seed)
+            p.heat = start
+            j = drive(M.heat_mode_job(names[target], 32 + 2 * start), p)
+            check("heat: %s -> %s%s" % (names[start], names[target], " with 20% dropped" if drop else ""),
+                  j.status.startswith("done") and p.heat == target and p.fields is None
+                  and p.screen == M.SCREEN["HEAT"], (j.status, p.heat, p.screen))
+            check("... pressing only MENU, UP and Pump 1",
+                  set(p.presses) <= {M.BTN_MENU, M.BTN_UP, M.BTN_SELECT}, set(p.presses))
 check("heat: an already-right mode needs no job", M.heat_mode_job("auto", 32) is None)
 for mode, current in (("BOOST", 32), ("AUTO", -1), ("ECO", 16)):
     try:
         M.heat_mode_job(mode, current)
         check("heat: rejects %r with f6 %r" % (mode, current), False, "accepted")
-    except M.NotObserved:
-        check("heat: rejects %r with f6 %r as bad input, not as unrecorded" % (mode, current), False, "NotObserved")
     except ValueError:
         check("heat: rejects %r with f6 %r" % (mode, current), True)
 
@@ -455,14 +468,38 @@ for _ in range(5):
 check("spa: heat mode already AUTO - reported, no job, no press",
       spa.menuStatus.startswith("done") and "already AUTO" in spa.menuStatus and not spa.menuJobs
       and spa.queue.empty(), (spa.menuStatus, spa.menuJobs, list(spa.queue.queue)))
-try:
-    asyncio.run(spa.set_heat_mode("ECO"))
-    check("spa: heat mode ECO is refused", False, "accepted")
-except M.NotObserved:
-    for _ in range(5):
-        asyncio.run(spa.parse_C4status_update(c4(p)))
-    check("spa: heat mode ECO is refused and nothing is queued or pressed",
-          not spa.menuJobs and spa.queue.empty(), (spa.menuJobs, list(spa.queue.queue)))
+asyncio.run(spa.set_heat_mode("ECO"))
+for i in range(400):
+    asyncio.run(spa.parse_C4status_update(c4(p)))
+    while not spa.queue.empty():
+        p.press(spa.queue.get()[5])
+    if not spa.menuJobs:
+        break
+    if spa.menuJobs[0].finished:
+        p.timeout()                         # the panel times out home after the save
+check("spa: heat mode ECO is driven through the HEAT menu and reads back",
+      p.heat == 1 and "reads back correctly" in spa.menuStatus, (p.heat, spa.menuStatus))
+
+# The display key (UV days) must not follow an edit screen that stays open past IDLE_SECONDS
+# (a HEAT edit can stay open 9 s between presses, and its codes must not become the key).
+spa = S.SundanceRS485("127.0.0.1")
+spa.log.setLevel(50)
+spa.connected, spa.channel = True, 17
+p = Panel(service=(40, 25, 60))
+clock = [1000.0]
+S.time.time = lambda: clock[0]
+asyncio.run(spa.parse_C4status_update(c4(p)))
+check("key: learned from the idle home screen", spa.uvDays == 25, spa.uvDays)
+p.screen, p.edit = M.HEAT_EDIT, 1               # an edit left open, no press for 30 s
+for _ in range(30):
+    clock[0] += 1
+    asyncio.run(spa.parse_C4status_update(c4(p)))
+check("key: an edit code held 30 s is not taken as the key", spa.uvDays == 25, spa.uvDays)
+p.screen, p.edit, p.uv = M.HOME, 0, 24          # the daily countdown
+for _ in range(S.REKEY_SECONDS + 2):
+    clock[0] += 1
+    asyncio.run(spa.parse_C4status_update(c4(p)))
+check("key: a changed home code held REKEY_SECONDS becomes the key", spa.uvDays == 24, spa.uvDays)
 
 if __name__ == "__main__":
     ok = all(results)

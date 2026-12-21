@@ -68,11 +68,16 @@ SERVICE_TIMERS = [
 service_command_topic = {k: '{}/{}_command'.format(flora_name, k) for k, _, _, _, _ in SERVICE_TIMERS}
 service_state_topic = {k: '{}/{}_state'.format(flora_name, k) for k, _, _, _, _ in SERVICE_TIMERS}
 menu_status_topic = '{}/menu_status_state'.format(flora_name)
+# Heat mode as the climate entity's preset: a HEAT menu job (DECODING.md 3.11).
+preset_mode_command_topic = '{}/preset_mode_command'.format(flora_name)
+preset_mode_state_topic = '{}/preset_mode_state'.format(flora_name)
+preset_modes = ["auto", "eco", "day"]
 
 command_topics = [
     spa_time_command_topic,
     spa_date_command_topic,
     sync_clock_command_topic,
+    preset_mode_command_topic,
 ] + list(service_command_topic.values()) + [
     temperature_command_topic,
     pump1_command_topic,
@@ -173,7 +178,8 @@ def on_message(mqttc, obj, msg):
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     loop = asyncio.get_event_loop()
-    if msg.topic in (spa_time_command_topic, spa_date_command_topic, sync_clock_command_topic) \
+    if msg.topic in (spa_time_command_topic, spa_date_command_topic, sync_clock_command_topic,
+                     preset_mode_command_topic) \
             or msg.topic in service_command_topic.values():
         _menu_command(loop, msg.topic, msg.payload.decode().strip())
     elif msg.topic == temperature_command_topic:
@@ -240,9 +246,11 @@ def _menu_refused(why):
 
 
 def _menu_command(loop, topic, payload):
-    """Clock, date and service-timer commands. They become panel-menu jobs (panel_menu.py)."""
+    """Clock, date, heat-mode and service-timer commands. They become panel-menu jobs (panel_menu.py)."""
     try:
-        if topic == spa_time_command_topic:
+        if topic == preset_mode_command_topic:
+            loop.run_until_complete(spa.set_heat_mode(payload))
+        elif topic == spa_time_command_topic:
             m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", payload)
             if not m:
                 return _menu_refused("%r is not HH:MM" % payload)
@@ -344,7 +352,9 @@ async def read_spa_data(spa, lastupd):
         
         mqtt_client.publish(current_temperature_topic, spa.curtemp, retain=True)      
         mqtt_client.publish(temperature_state_topic, spa.get_settemp(), retain=True) 
-        mqtt_client.publish(action_topic, spa.get_heatstate(True), retain=True) 
+        mqtt_client.publish(action_topic, spa.get_heatstate(True), retain=True)
+        if spa.heatModeText.lower() in preset_modes:
+            mqtt_client.publish(preset_mode_state_topic, spa.heatModeText.lower(), retain=True)
         mqtt_client.publish(pump1_state_topic, spa.pump_status[0], retain=True) 
         mqtt_client.publish(pump2_state_topic, spa.pump_status[1], retain=True) 
         mqtt_client.publish(ciculationpump_state_topic, spa.get_circ_pump(), retain=True) 
@@ -425,6 +435,9 @@ async def start_mqtt(spa):
     payload['availability_topic'] = availability_topic
     payload['icon'] = "mdi:hot-tub"
     payload['modes'] = modes
+    payload['preset_modes'] = preset_modes
+    payload['preset_mode_command_topic'] = preset_mode_command_topic
+    payload['preset_mode_state_topic'] = preset_mode_state_topic
     payload['temp_step'] = "1"
     payload['precision'] = 1
     payload['temperature_unit'] = "F"

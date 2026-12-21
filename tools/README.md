@@ -7,27 +7,27 @@ MQTT, except `test_resubscribe.py`, which brings its own broker.
 
 `analyse_c4.py`, `correlate.py`, `deep_analysis.py` and `deep_analysis2.py` read the
 bridge's own log format — lines containing `Full Message: C4: [...]` — so they work
-directly against the container log. Feed them a captured log:
+directly against the bridge's log. Feed them the `C4` lines of a log:
 
 ```sh
-docker logs --since 48h hottub 2>&1 | grep "Full Message: C4" > frames.txt
+docker logs hottub 2>&1 | grep "Full Message: C4" > frames.txt
 python3 tools/analyse_c4.py frames.txt    # per-field value distribution + per-bit constancy
 python3 tools/correlate.py  frames.txt    # cross-tabulate the flag bits against each other
 ```
 
 **Read `DECODING.md` §0 before drawing conclusions.** The bridge logs every frame that differs
-from the one before it; `DECODING.md` §0 says which of the saved samples were logged with a
-narrower filter, and what that does to frame counts. "This field is
-constant" and "bit A tracks bit B" survive that bias; "this pump only ran twice" does not.
+from the one before it; `DECODING.md` §0 says which data sets hold only some frames, and what
+that does to frame counts. "This field is constant" and "bit A tracks bit B" hold despite it;
+"this pump only ran twice" does not.
 
-`analyse_c4.py` produced the field table in `DECODING.md` §2; `correlate.py` produced the
+`analyse_c4.py` makes the kind of field table in `DECODING.md` §2; `correlate.py` makes the
 circulation-signal matrix in §3.1 and the display-vs-date table in §3.2. The two
 `deep_analysis*.py` scripts look for structure the field map misses, with sample-size gating
 (§3.10).
 
 ## Weekday check
 
-`weekday_f2.py` decodes the spa's own date from every saved `C4` frame and compares `f2 & 7`
+`weekday_f2.py` decodes the spa's own date from every logged `C4` frame and compares `f2 & 7`
 with that date's weekday (Sunday = 0) — the evidence for `DECODING.md` §6.3:
 
 ```sh
@@ -48,7 +48,7 @@ python3 tools/cross_model_check.py <your own captured bridge logs>
 ## Panel walk timeline
 
 `panel_walk.py` interleaves the real panel's button presses with the frames they caused, showing
-only the fields that moved — how the menus were decoded (`DECODING.md` §3.11):
+only the fields that moved — the way to map the menus (`DECODING.md` §3.11):
 
 ```sh
 python3 tools/panel_walk.py panel-walk.txt

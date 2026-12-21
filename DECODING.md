@@ -1,37 +1,37 @@
-# Protocol decode — as-built state, evidence, and open questions
+# Sundance RS485 protocol — decode, evidence and open questions
 
-The record of **what this project has decoded of the Sundance RS485 protocol**, how confident
-each field is, and what is still unknown.
+**What is decoded of the Sundance RS485 protocol**, how confident each field is, and what is
+still unknown.
 
 §1–§5 say what the code does and what the wire shows. §6 is **open questions**: hypotheses,
 not facts.
 
 ---
 
-## 0. How the evidence here was gathered
+## 0. The data sets
 
-The evidence comes from three kinds of capture on one Sundance 780:
+The 780 evidence below comes from three kinds of frame recording on one Sundance 780:
 
-| Source | What it is |
+| Data set | What it is |
 | --- | --- |
-| the first capture | The panel operated by hand while the decoder logged. `DISPLAY_MAP`, `HEAT_MODE_MAP` and the field map come from it. Its raw log is not published; this document holds its substance. |
-| panel walks | Each screen and value read off the panel while the bridge logged every press and frame: every menu screen in order, PF/SF/HEAT/FC/UV/H2O values read out, the DATE and TIME set by hand, the FC/UV/H2O timers edited, and the lights stepped through their colours. `tools/panel_walk.py` turns such a log into a press/frame timeline. §3.11, §3.12. |
-| a three-day container log | 1399 decoded `C4` frames from the running bridge, analysed for per-field variance and bit cross-correlation. The bit-correlation figures below quote the 1118-frame 48 h window they were computed on. In every frame of it the panel **showed a filter-change alert** (FC 0), and **manual circulation (ClearRay) did not run**. Frame analysis alone cannot show either fact, and both are load-bearing below. |
+| the hand-operated capture | The panel operated by hand while the decoder logged. `DISPLAY_MAP`, `HEAT_MODE_MAP` and the field map rest on it. |
+| panel walks | Each screen and value read off the panel while the bridge logs every press and frame: every menu screen in order, PF/SF/HEAT/FC/UV/H2O values read out, the DATE and TIME set by hand, the FC/UV/H2O timers edited, and the lights stepped through their colours. `tools/panel_walk.py` turns such a log into a press/frame timeline. §3.11, §3.12. |
+| the three-day log | 1399 decoded `C4` frames from the running bridge, analysed for per-field variance and bit cross-correlation. The bit-correlation figures below quote the 1118-frame 48 h window they were computed on. In every frame of it the panel **showed a filter-change alert** (FC 0), and **manual circulation (ClearRay) did not run**. Frame analysis alone cannot show either fact, and both are load-bearing below. |
 
-⚠️ **The three-day log and the first capture are biased, and the bias matters.** The
-logging they were taken with emitted a line only when an *unknown* field (`temp2`,
-`UnknownField3/9/12`, `unknownCirc`) changed. So **in those logs a frame in which only a known
-field changed — a pump toggling, the set point moving — is missing.** Conclusions of the form
-"X is constant" and "bit A always equals bit B" survive this bias; conclusions of the form
-"the pump only ran twice" do **not**, and are not drawn here.
+⚠️ **The three-day log and the hand-operated capture hold only some frames, and that matters.**
+They hold a frame only when an *unknown* field (`temp2`, `UnknownField3/9/12`, `unknownCirc`)
+changed. So **a frame in which only a known field changed — a pump toggling, the set point
+moving — is missing from them.** Conclusions of the form "X is constant" and "bit A always
+equals bit B" hold despite this; conclusions of the form "the pump only ran twice" do **not**,
+and are not drawn here.
 
-✅ **The bridge's own logging does not have this bias**: it logs every frame in which *any*
-decoded field changed (with the list of changes), plus the folded-pair bytes whenever they
-change, and `RAW_FRAME_LOG` records each frame's raw bytes.
+✅ **The bridge's logging holds every change**: it logs every frame in which *any* decoded
+field changed (with the list of changes), plus the folded-pair bytes whenever they change, and
+`RAW_FRAME_LOG` records each frame's raw bytes.
 
 ---
 
-## 1. As-built — message families
+## 1. Message families
 
 Frames are `0x7E`-delimited with a Balboa checksum. Status payloads are XOR-folded by `xormsg`
 (`c[i] = data[2i] ^ data[2i+1] ^ 1`), halving 32 payload bytes into 16 decoded fields.
@@ -49,7 +49,7 @@ does not recognise; **zero** such warnings in 48 h. Every frame this spa emits i
 
 ---
 
-## 2. As-built — the `C4` status frame, field by field
+## 2. The `C4` status frame, field by field
 
 16 fields after `xormsg`. "Live" = observed values across the 1118-frame sample.
 
@@ -61,10 +61,10 @@ does not recognise; **zero** such warnings in 48 h. Every frame this spa emits i
 | 3 | `UNKOWN_FIELD_3` | **FC days XOR 250** | low — two readings, §3.11 | 250 (FC 0, alert up); **238** with FC 20 | ✅ `number` |
 | 4 | `TBD_FIELD_4` | **b6 = circulation running** (either mode); rest constant `0b101` | **high** — §3.1 | `5, 69` | ✅ |
 | 5 | `TEMP_FIELD_1` | Current temp, **XOR 2**, °F | **high** | 96–99 °F | ✅ |
-| 6 | `HEAT_MODE_FIELD` | 32 AUTO / 34 ECO / 36 DAY | **high** (map from the first capture) | **32**, constant | ✅ |
+| 6 | `HEAT_MODE_FIELD` | 32 AUTO / 34 ECO / 36 DAY | **high** (map from the hand-operated capture) | **32**, constant | ✅ |
 | 7 | `DATE_FIELD_2` | **`(day << 3) XOR month`** | **high** — §3.3 | `137, 145, 153` (Jan 17→19); 28 (Apr 3) → **194** (Oct 25) | ✅ |
 | 8 | `SET_TEMP_FIELD` | Set point, °F | **high** | 96, 98 | ✅ |
-| 9 | `UNKOWN_FIELD_9` | **year − 2000** | **high** — §3.3 | 14 (2014) → 25 → **26** as the year was stepped; 23 in the first capture | ✅ (in the date) |
+| 9 | `UNKOWN_FIELD_9` | **year − 2000** | **high** — §3.3 | 14 (2014) → 25 → **26** as the year was stepped; 23 in the hand-operated capture | ✅ (in the date) |
 | 10 | `HEATER_FIELD_1` | b6 = heater on; **b7 = AUTOMATIC circulation** | **high** — §3.1 | `0, 128, 192` | ✅ |
 | 11 | `MINUTE_FIELD` | Minute, plain | **high** | 0–59 | ✅ |
 | 12 | `UNKOWN_FIELD_12` | **H2O days**, plain | low — two readings, §3.11 | 0 for 35 days → **30** after the H2O screen was visited | ✅ `number` |
@@ -74,12 +74,12 @@ does not recognise; **zero** such warnings in 48 h. Every frame this spa emits i
 
 ---
 
-## 3. Findings — where the current decode is wrong, thin, or redundant
+## 3. Field details — the evidence behind each decode
 
 ### 3.1 Circulation — four distinct bits, resolved ✅
 
 Running the ClearRay / manual circulation is what separates these bits; a tub left in automatic
-circulation never shows the difference. Across **all 420 circulating frames** in the retained log, manual and
+circulation never shows the difference. Across **all 420 circulating frames** in the recorded frames, manual and
 auto are **perfectly complementary**:
 
 | `f1.b7` (manual) | `f10.b7` (auto) | frames | |
@@ -143,7 +143,7 @@ information about each other.** One five-minute manual activation separates them
 The display field is the panel state XOR the UV days (§3.12). Bit 7 is not an alert flag: the
 high values are simply a UV countdown above 127.
 
-The first capture's `DISPLAY_MAP` (17 menu screens: `TIME`, `DATE`, `PF`, `SF`, `HEAT`,
+The hand-operated capture's `DISPLAY_MAP` (17 menu screens: `TIME`, `DATE`, `PF`, `SF`, `HEAT`,
 `FC`, `UV`, `H2O`, `LOCK`, units, language) holds values 0–62. In the three-day log every value
 is 130/131/132, none in the map, decrementing once per day at the same midnight the day field
 rolls:
@@ -154,9 +154,9 @@ rolls:
 | 131 | 18 | 645 |
 | 130 | 19 | 405 |
 
-That is the home screen showing UV 132 → 130. The old map is right under a key: in a panel walk
-every screen read at its mapped code XOR 28 (§3.11), and 28 is the UV days at the two
-observations XORed together (36 ^ 56, §3.12).
+That is the home screen showing UV 132 → 130. `DISPLAY_MAP` holds the same states under
+another key: in a panel walk every screen read at its `DISPLAY_MAP` code XOR 28 (§3.11), and 28
+is the UV days of the two data sets XORed together (36 ^ 56, §3.12).
 
 **The low 3 bits of the display field over weeks.** On an idle panel they count down about one
 per day, wrap from 0 to 7 on an 8-day cycle, and within one day dither between two adjacent
@@ -185,7 +185,7 @@ nearest today — right for a tub whose date is kept set, wrong for one stuck in
 
 **`f9` is the year − 2000**, not a service counter: 14 for the whole three-day log (the tub's
 date was unset and read 2014), 25 when a date edit timed out with the year already stepped,
-26 once saved — and **23 in the first capture**, whose spa date read 2023.
+26 once saved — and **23 in the hand-operated capture**, whose spa date read 2023.
 
 The date fields report what the tub believes, not the real date: a tub whose date has not
 been set can read a 2014 date, and its weekday field follows that date (§6.3).
@@ -209,20 +209,20 @@ reading to defend against. ✅ **The flag marks the daily cleanup.** The raw fra
 every `C4` frame over five days (1,206,288 frames). On each day bit 7 sets at spa 12:00 as pump 1
 starts, pump 1 stops and pump 2 starts at 12:01, and the bit clears as pump 2 stops at 12:02 (5 of
 5 days). It is set at no other time. GalKar83 found the same on the 680, where Jet 2 runs for one
-minute ([pete-jorgensen/SundanceHotTub2MQTT#13](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/13)). It is *not* manual circulation: the three
+minute. It is *not* manual circulation: the three
 earlier frames with the bit set and the manual-circulation frames are different frames, and the
 99.6 % "agreement" between the two is the small-sample artifact described in §3.10. The filtration
 window here starts at 08:00 (§3.7), so on the 780 the cleanup is at spa noon, not at the start of
 the first cycle. The 680 agrees: with its first cycle moved from 12:00 to 13:00, bit 7 still set at
-12:00 and cleared at 12:02, with the pumps running only in those two minutes (one test, GalKar83,
-[pete-jorgensen/SundanceHotTub2MQTT#13](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/13)). So on both boards the cleanup is tied to spa noon. ✅ **The cleanup and the scheduled cycle are independent flags** (680, GalKar83, two noons). On 18 Nov 2026, with the first cycle at 13:00, `f10` stayed 0 for the whole cleanup. On 20 Nov the first cycle started at 12:00 too: `f14` bit 7 set at 11:59:52 (31 → 191) and cleared two minutes later, and `f10` bit 7 rose 0 → 128 at that same moment and stayed set. The two minutes differ. Alone, the pumps wind down after the first minute (`f1` 96 → 4 → 0, `f14` bit 5 and `f2` bit 3 clear: 159, then 31). Inside a cycle the circulation pump keeps running: `f1` 96 (100 in the second minute), `f2` stays 13, `f14` bit 5 stays set until the cleanup ends (191 → 63) and the cycle goes on. So `f14` bit 7 tells that a cleanup is on, whether or not a cycle runs, and `f10` bit 7 tells that a cycle is on, whether or not a cleanup runs. Not tested with the heater on during the cleanup.
+12:00 and cleared at 12:02, with the pumps running only in those two minutes (one test, GalKar83).
+So on both boards the cleanup is tied to spa noon. ✅ **The cleanup and the scheduled cycle are independent flags** (680, GalKar83, two noons). With the first cycle at 13:00, `f10` stayed 0 for the whole cleanup. With the first cycle at 12:00 too: `f14` bit 7 set at 11:59:52 (31 → 191) and cleared two minutes later, and `f10` bit 7 rose 0 → 128 at that same moment and stayed set. The two minutes differ. Alone, the pumps wind down after the first minute (`f1` 96 → 4 → 0, `f14` bit 5 and `f2` bit 3 clear: 159, then 31). Inside a cycle the circulation pump keeps running: `f1` 96 (100 in the second minute), `f2` stays 13, `f14` bit 5 stays set until the cleanup ends (191 → 63) and the cycle goes on. So `f14` bit 7 tells that a cleanup is on, whether or not a cycle runs, and `f10` bit 7 tells that a cycle is on, whether or not a cleanup runs. Not tested with the heater on during the cleanup.
 
 ✅ **The 31–32 offset while circulating is bit 5 of `f14`, XOR-flipped while the circulation
-pump runs** (GalKar83's 680 reading, [pete-jorgensen/SundanceHotTub2MQTT#9](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/9), tested on the 780). A real 32 °F
+pump runs** (GalKar83's 680 reading, tested on the 780). A real 32 °F
 difference would be physically absurd in a hot tub, and 402 of 420 frames landing on one of two
 adjacent integers is far too tight for an analogue sensor. Undoing the flip brings
 `(f5 ^ 2) − f14` to −1…+3 in 424 of 424 saved frames, in both circulation states, and it flipped
-at the one captured circulation start (98 → 66) but at neither pump 1 edge. The first
+at the one captured circulation start (98 → 66) but at neither pump 1 edge. The hand-operated
 capture reads −31…−33 rather than +31…+33 because bit 5 of the underlying value V (`f14` with
 the pump flip undone) was clear then. See §7.
 
@@ -231,9 +231,9 @@ The correction must use the *current* frame's circulation state; using the previ
 
 ### 3.5 The light frame — the byte map, with its evidence ✅
 
-`parse_CA_light_status_update`'s byte map was first correlated by hand. A saved capture of the
-lights stepped through their colours, with each colour read out at the panel, confirms it: every
-byte the map names behaves as named:
+`parse_CA_light_status_update`'s byte map is confirmed by a capture of the lights stepped
+through their colours, with each colour read out at the panel: every byte the map names behaves
+as named:
 
 | byte | name | observed |
 | --- | --- | --- |
@@ -252,8 +252,8 @@ was static, **not** that the frames are absent.
 
 ✅ **The menus have been walked (§3.11)**, and the bridge sets the clock and the
 date through them (`pybalboa/panel_menu.py`). The rule below still stands for everything not
-observed: PF / SF / HEAT / TEMP / LANG / LOCK edits are **not** driven (FC / UV / H2O are,
-§3.12; why HEAT is not: §3.11 *Heat mode*).
+observed: PF / SF / TEMP / LANG / LOCK edits are **not** driven (FC / UV / H2O are, §3.12;
+HEAT is, §3.11 *Heat mode*).
 
 `BalboaSpaWifi` implements `set_time`, `change_heatmode`, `change_temperature_unit`,
 `change_blower`, `change_aux`, `change_mister` and filter-cycle parsing. **All of them are
@@ -313,7 +313,6 @@ of §3.12. The tail byte is the same mask seen from the other end: `last ^ first
 255 rebuilt `C4` frames and 102 in 622 of 622 `CA` frames (`python3 tools/nonce_check.py <logs>`).
 
 ✅ **`CA`: the last byte is a per-frame mask over a +1 position counter** (GalKar83's hypothesis,
-[pete-jorgensen/SundanceHotTub2MQTT#9](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/9),
 confirmed on the 780's `CA` frames). XOR every payload byte `d[j]` with the last byte, then with `0x24 + j`, and
 the result `x[j]` is plaintext: in 622 of 622 saved `CA` frames, 13 of 14 pairs have one byte 0
 and the other byte equal to the folded light value (the mode in the first byte of its pair, the
@@ -393,9 +392,10 @@ which both step once a day (§3.2).
 
 ### 3.11 The panel walk — screens, buttons and the edit field ✅
 
-A person worked the panel while the bridge logged, naming each screen and value; the log
-carries each press (the bridge logs other panels' `0xCC` presses) and each frame.
-`python3 tools/panel_walk.py <log>` turns such a log into a press/frame timeline.
+To map the menus, operate the panel one press at a time while the bridge logs, and note each
+screen and value it shows. The log carries each press (the bridge logs other panels' `0xCC`
+presses) and each frame. `python3 tools/panel_walk.py <log>` turns such a log into a
+press/frame timeline.
 
 **Buttons, all observed on this tub:** MENU = **254**; temperature UP / DOWN = 225 / 226; **Pump 1 = 228 is the menu's accept key**. The four
 §5b frames are Pump 1 and Pump 2 presses (§5b says which is which).
@@ -406,30 +406,42 @@ carries each press (the bridge logs other panels' `0xCC` presses) and each frame
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | screen | PF | SF | HEAT | FC | UV | H2O | TIME | DATE | TEMP | LANG | LOCK | temp |
 | `f13` | 63 | 51 | 54 | 41 | 44 | 47 | 34 | 39 | 28 | 31 | 18 | 56 |
-| old map | 35 | 47 | 42 | 53 | 48 | 51 | 62 | 59 | 0 | 3 | 14 | 36 |
+| `DISPLAY_MAP` | 35 | 47 | 42 | 53 | 48 | 51 | 62 | 59 | 0 | 3 | 14 | 36 |
 
-⭐ **Every code is the old map's value XOR 28**, all twelve. The old map was right; the display
-field carries a key, and the key had changed between the two observations (it is the UV days, §3.12). Whether the key moves again — with firmware, with the
-alert, per power cycle — is unknown, so the driver checks every screen it reaches against this
-table and stops on any other code. 57 appears while the set point flashes.
+⭐ **Every code is the `DISPLAY_MAP` value XOR 28**, all twelve. The display field carries a
+key, and the key differs between the two data sets (it is the UV days, §3.12). Whether the key
+moves for other reasons — with firmware, with the alert, per power cycle — is unknown, so the
+driver checks every screen it reaches against this table and stops on any other code. 57
+appears while the set point flashes.
 
 **Values read off the screens:** PF 8 am / 8 h, SF HOL, HEAT AUTO, **FC 20, UV 56, H2O 30**.
 
-**Heat mode — the screen is known, the edit is not.** Three MENU presses
-reach the HEAT screen (state 14), and it showed AUTO. That is all the captures hold:
+**Heat mode — the HEAT edit ✅** (UV key 25; the mode stepped AUTO → ECO → DAY → AUTO about
+5 s apart, then saved):
 
-- No saved log has a HEAT edit state (15 or 16).
-- f6 is **32 AUTO in every saved frame** (339 status lines across the three captures). The
-  34 ECO / 36 DAY codes come from the first capture, with no record of the presses.
-- So it is not known which button changes the mode (UP, DOWN or Pump 1), what order the
-  modes step in, whether f15 shows the mode, or how the change saves.
+| press | state (`f13` ^ 25) | `f15` | `f6` |
+| --- | --- | --- | --- |
+| MENU ×3 | 7 PF, 11 SF, **14 HEAT** | 0 | 32 |
+| UP | **15** HEAT opened, unchanged | 0 (AUTO) | 32 |
+| UP | **16** HEAT changed | 1 (ECO) | 32 |
+| UP | 16 | 2 (DAY) | 32 |
+| UP | 16 | 0 (AUTO) | 32 |
+| MENU ×3 | 16: MENU does nothing in the edit | 0 | 32 |
+| Pump 1 | 14 HEAT: saved | 0 | 32 |
 
-The driver therefore changes no heat mode. `panel_menu.heat_mode_job` and
-`SundanceRS485.set_heat_mode` accept AUTO / ECO / DAY: when the spa already reads the asked mode
-they say so and press nothing, and any change raises `NotObserved` with the reason. **Missing
-capture:** a bridge log, with `RAW_FRAME_LOG` on, of a person changing HEAT AUTO → ECO → DAY →
-AUTO at the panel, naming each press and what the screen shows. That gives the edit states, the
-button, the step order and the save, and then the job can follow the FC / UV / H2O pattern.
+- The mode steps **cyclically with UP**, in the order AUTO → ECO → DAY, and `f15` shows it as
+  0 / 1 / 2, so **`f6` = 32 + 2 · `f15`**. DOWN was not pressed.
+- `f2` bit 5 (a value is being edited, §7) did **not** rise in the HEAT edit.
+- The edit stayed open 9 s between presses, past the ~5 s menu timeout.
+- The save above kept AUTO. **A save that changes `f6` has not been seen**, so the driver reads
+  `f6` back after the save and reports a mismatch.
+
+`panel_menu.heat_mode_job` drives it: MENU ×3, UP (15), UP (16), UP until `f15` is the asked
+mode, Pump 1 (14), then the read-back.
+
+**LANG on the 780** (UV key 25): MENU ×10 reach LANG (39). UP opens it (40), the next UP
+steps it (41), and `f15` reads 1, 2, 3, 0 over four UPs, as on the 680 (§7). Saved at 0.
+Which language each `f15` value names on the 780 is not known.
 
 **Editing.** On DATE or TIME, UP opens the first field *unchanged* (24 / 35); the next UP steps
 it and the code turns into the *changed* one (25 / 36), as the home screen goes 56 → 57 while the
@@ -448,7 +460,7 @@ and **`f15` carries the value**:
 | 37 | TIME minute | **minute XOR the hour (12-hour) being set**: the walk's 23 steps decode with the 6 PM set; a TIME edit opened at 7:03 shows 4 = 3 ^ 7 |
 | 38 | TIME AM/PM | **1 = PM, 0 = AM** (seen flipping PM → AM at the panel) |
 
-**The 11 → 12 → 1 wrap and AM/PM** (a saved capture with each result read out at the panel).
+**The 11 → 12 → 1 wrap and AM/PM** (a capture with each result read out at the panel).
 **12 o'clock is 0** in the hour field: opened at
 6:25 PM and stepped up, `f15` read 31, 30, 17, 16, 19, 18, 25 = 6 … 11, 0 XOR 25. The next step
 reads 24 = 1 XOR 25. ⚠️ **The key is the minute held in the edit, not the live `f11`**: during
@@ -469,7 +481,7 @@ an open edit while it can still press, and reports what the spa reads after any 
 - `f12` = **H2O days**, plain: 0 for a 35-day recorder window, 30 the moment the H2O
   screen was visited — a reset to the 30-day interval is the likely reading.
 - `f3` = **FC days XOR 250**: 250 for 35 days while the filter-change alert was up (FC 0), 238 =
-  250 ^ 20 with FC reading 20. The first capture's value 241 reads as 11 days.
+  250 ^ 20 with FC reading 20. The hand-operated capture's value 241 reads as 11 days.
 - **UV (56) is in no decoded field**, and not in the half the fold drops either (§3.8 — that
   half is a per-frame key). It may only be sent while the UV screen is shown, in `f15` or a
   frame type not yet seen; a `RAW_FRAME_LOG` capture across a UV screen visit will say.
@@ -477,30 +489,32 @@ an open edit while it can still press, and reports what the spa reads after any 
 
 ### 3.12 The display field is the panel state XOR the UV days ✅
 
-Evidence: a saved bridge log of the FC / UV / H2O timers being edited at the panel.
+Evidence: a bridge log of the FC / UV / H2O timers being edited at the panel.
 
 When UV was changed from 56 to 60, **every display code after the save moved by XOR 4 — and
 56 ^ 60 = 4.** The field is a **panel state number XOR the UV days**.
 Confirmed under both keys: with UV 60, PF read 59 = 7 ^ 60, FC 45 = 17 ^ 60, the FC edit 46 / 47
 = 18 / 19 ^ 60, and home 60 = 0 ^ 60.
 
-So the **home screen's code is the UV countdown itself**. The first capture's "Current
+So the **home screen's code is the UV countdown itself**. The hand-operated capture's "Current
 Temp" codes 23, 36, 32, 31 were the UV days at the time; the three-day log's 130–132 were UV
-132 → 130 counting down daily (not an alert flag); the walk's "XOR 28" against the old map was
-really XOR 56, the UV days during the walk.
+132 → 130 counting down daily (not an alert flag); the walk's "XOR 28" against `DISPLAY_MAP`
+is XOR 56, the UV days during the walk, on top of the UV days in `DISPLAY_MAP`.
 
 **The states, decoded** (each is the observed code XOR the UV days at the time):
 
 | state | screen | edit states |
 | --- | --- | --- |
 | 0 / 1 | home / set point flashing | |
-| 7, 11, 14 | PF, SF, HEAT | (not walked; HEAT: §3.11 *Heat mode*) |
+| 7, 11 | PF, SF | (not walked) |
+| 14 | HEAT | 15 opened, 16 changed (§3.11 *Heat mode*) |
 | 17 | FC | 18 opened, 19 changed |
 | 20 | UV | 21, 22 |
 | 23 | H2O | 24, 25 |
 | 26 | TIME | 27 hour opened, 28 hour, 29 minute, 30 AM/PM |
 | 31 | DATE | 32 year opened, 33 year, 34 month, 35 day |
-| 36, 39, 42 | TEMP, LANG, LOCK | (presumably +1, +2) |
+| 36, 42 | TEMP, LOCK | (presumably +1, +2) |
+| 39 | LANG | 40 opened, 41 changed (§3.11) |
 
 **Service-timer edits**, as stepped at the panel: UP opens the field showing the current days
 (FC 20 / 30, UV 56, H2O 30), the next UP steps it — **FC and UV in 10-day steps** (20 → 30 → 40;
@@ -508,14 +522,16 @@ UV 56 snapped up to 60), **H2O by 30** (30 → 60) — and Pump 1 saves and retu
 The saves read back: `f3` 238 → 228 → 210 (= 250 ^ 30, 250 ^ 40) and `f12` 30 → 60, which
 confirms both decodes.
 
-**How the bridge uses it:** it learns the UV days whenever nobody has pressed anything for
-8 s (the panel times out home in ~5 s) and decodes every state with them; a UV save re-keys
-the display at once, and the driver reads that save's frame under the new key.
+**How the bridge uses it:** it learns the UV days from the first frame after 8 s with no
+press, and decodes every state with them. A *different* code replaces the key only after it has
+held for 60 s with no press: an open edit can outlast the 8 s (a HEAT edit can stay open 9 s
+between presses, and an 8 s rule takes its codes as the key). A UV save re-keys the display at
+once, and the driver reads that save's frame under the new key.
 
 ⚠️ **The UV days are one byte here.** The manual allows up to 365; above 255 the key could not
 hold it, so the bridge refuses UV above 250 until a tub has been seen there.
 
-## 4. As-built — what reaches MQTT
+## 4. What reaches MQTT
 
 Published by `read_spa_data()` in `app.py`:
 
@@ -537,12 +553,9 @@ time** (`text` entities "Set Spa Date" / "Set Spa Time", and a "Sync Spa Clock" 
 `SPA_TZ`), and **the FC / UV / H2O days** (`number` entities, §3.12 — off-grid values land on
 the nearest step and say so). "Panel Menu Status" reports progress, refusals and the read-back.
 
-**Heat mode is read, not set.** HA shows it as the "Heat Mode" sensor (AUTO / ECO / DAY). It has
-no control, because the HEAT edit has never been recorded (§3.11 *Heat mode*); the library's
-`set_heat_mode` refuses every change. It is not offered as a climate `preset_mode`: HA's MQTT
-climate needs `preset_mode_command_topic` together with `preset_modes`, so a preset would be
-a control that refuses every pick. When the edit is captured and driven, `preset_mode` on the
-climate entity is the place for it (`modes = ["heat"]` stays).
+**Heat mode is set as the climate entity's preset** (`auto` / `eco` / `day`, `modes = ["heat"]`
+stays): a pick becomes a HEAT menu job (§3.11 *Heat mode*), reported in "Panel Menu Status".
+The "Heat Mode" sensor stays as the read-out.
 
 **The time can be set to any hour, across noon and midnight.** The driver steps the hour up
 through 12 (0 in the field), keys it by the minute held when the edit opened, and sets the AM/PM
@@ -556,8 +569,7 @@ hour DOWN through 12 has not been seen, so the driver only steps it up.
 **Set-point and pump presses are held while the panel shows a menu**: on a
 menu screen the temperature buttons edit the setting and Pump 1 accepts it.
 
-**Panel locks apply to the bridge's presses too, on the 680** (GalKar83's finding,
-[pete-jorgensen/SundanceHotTub2MQTT#10](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/10)).
+**Panel locks apply to the bridge's presses too, on the 680** (GalKar83's finding).
 With Temperature Lock on, a set point sent from the bus was never accepted. With Access Lock on,
 the light did not change. ⚠️ **Not tested on the 780.** If the 780 does the same, a set point sent
 under a Temperature Lock will look like a command that never confirms. The bridge does not read,
@@ -567,22 +579,20 @@ set or release the locks (§7, f1 b3 / f10 b4 / f14, and 0xCC 209).
 
 ## 5. Known defects in the code (independent of decoding)
 
-1. **Retained topics that older versions of this bridge left on the broker can contradict the live ones.** In
-   particular an old discovery config at `homeassistant/binary_sensor/hottub/Ciculation Pump/config`
-   (note the space) shares `unique_id: hottub-CircPump` with the current `…/CiculationPump/config`;
-   two configs claiming one id means Home Assistant honours one and discards the other,
-   non-deterministically. If the bridge has run an older version on the same broker, clear the
-   retained `hottub/#` and `homeassistant/+/hottub/#` topics once.
+1. **A retained discovery config at `homeassistant/binary_sensor/hottub/Ciculation Pump/config`**
+   (note the space) shares `unique_id: hottub-CircPump` with `…/CiculationPump/config`; two
+   configs claiming one id means Home Assistant honours one and discards the other,
+   non-deterministically. If a broker holds the first, clear the retained `hottub/#` and
+   `homeassistant/+/hottub/#` topics once.
 2. `light_state_topic` has a **trailing space inside the topic string**. It works only because
    publish and discovery share the constant.
 3. `heatState2` has a getter but is **never assigned** after init.
 
 ---
 
-## 5b. Observed button-press frames — primary data from the first capture
+## 5b. Observed button-press frames
 
-Four **distinct `0xCC` button-press frames captured from the panel** in the first
-capture:
+Four **distinct `0xCC` button-press frames from the panel**, in the hand-operated capture:
 
 | direction | frame | payload byte |
 | --- | --- | --- |
@@ -620,22 +630,22 @@ second needs a tub in a different alert state, which is not worth provoking.
 **Mostly answered (§3.11, §3.12):** `f9` is the **year**, not a counter; `f12` reads the H2O
 days and `f3` the FC days XOR 250, confirmed by edits at the panel.
 
-**Daily countdown ✅ (from Home Assistant's recorder history, over 18 days).** All three timers
+**Daily countdown ✅ (18 days of readings).** All three timers
 (the water, filter and UV change days) fall by exactly 1 once per day, in step, at the spa
 clock's midnight. No day was skipped, and bridge restarts and `unavailable` gaps did not change
 a value. The step moved about 17 s earlier each day, so the spa clock gains about 17 s a day.
 
-They are constant over 48 h but differ between the first capture and the three-day log:
+They are constant over 48 h but differ between the hand-operated capture and the three-day log:
 `f3` 241 → **250**, `f9` 23 → **14**, `f12` 2 → **0**, so they move on a scale of
 weeks-to-months, as service counters and a year would.
 
 ### 6.3 What are `f2` bits 0–2? ✅ The day of the week, Sunday = 0
-**Answered.** Hypothesis from GalKar83's Sundance 680 component ([pete-jorgensen/SundanceHotTub2MQTT#8](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/8)), tested on every saved 780 frame with a known spa date: **424 of 424 match**, across five
+**Answered.** Hypothesis from GalKar83's Sundance 680 component, tested on every recorded 780 frame with a known spa date: **424 of 424 match**, across five
 spa dates and four different weekdays (`python3 tools/weekday_f2.py <logs>`) —
 
 | capture | spa date (`f7`, `f9`) | `f2 & 7` | frames |
 | --- | --- | --- | --- |
-| first capture | Fri 13 Jan 2023 | 5 | 85 |
+| hand-operated capture | Fri 13 Jan 2023 | 5 | 85 |
 | panel walk, before the date was set | Thu 3 Apr 2014, then 2025 mid-edit (also a Thursday) | 4 | 59 |
 | same, after the date was saved | Sun 25 Oct 2026 | 0 | 27 |
 | service-timer edits | Sun 25 Oct 2026 | 0 | 106 |
@@ -645,7 +655,7 @@ The decisive frame is the date save in the panel walk: `f2` went 36 → 0 (low b
 same frame** as `f7` 28 → 194 and `f9` 25 → 26, so the weekday follows the date that is set, not a
 separate counter. Each `f7` has two date candidates (§3.3); in every case only the true date's
 weekday matched. The three-day log's values 0, 5, 6 fit too: the spa believed it was 17–19 Jan
-2014, Friday to Sunday (those frames are not saved, so they are not counted above). The bits
+2014, Friday to Sunday (not counted above, as that data set holds no raw frames). The bits
 vary **independently of** circulation and both pumps.
 
 ### 6.4 Does `f1.b5` mean "circ mode" vs `f1.b6` "circ running"?
@@ -689,14 +699,14 @@ fault). A tub with a fault shows it on the panel, so the code exists somewhere o
 most likely in `f13` or a `f2` bit. Nothing has been captured with the tub in a fault state, and
 provoking one deliberately is not proposed.
 
-**The 680 answers it (GalKar83, [pete-jorgensen/SundanceHotTub2MQTT#14](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/14)): the alert code is in the last byte of the `C4` payload**, not in `f13` or `f2`. `first ^ last` is 38 in every frame without an alert and `38 ^ code` while one is shown: **39 (code 1)** with the Filter Change counter at 0 (panel: CHANGE FILTER), **37 (code 3)** with the ClearRay counter at 0 and the filter counter reset (panel: CHANGE CLEARRAY BULB), and 38 again after both counters were reset. The panel shows **one message at a time**: with both counters at 0 it showed only CHANGE FILTER and the byte read 39; CHANGE CLEARRAY BULB appeared only after the filter counter was reset, and the byte changed in the same minute. Whether a fixed priority or simply the order in which they came due decides which one is shown is not settled: the filter came due first (two passes before ClearRay), so this test cannot tell. Nothing else in the frame changed when an alert came on except the counter fields (`f3` 251 → 250 for the filter; `f13` stayed on the main screen) and `f10` bit 5 (§7).
+**The 680 answers it (GalKar83): the alert code is in the last byte of the `C4` payload**, not in `f13` or `f2`. `first ^ last` is 38 in every frame without an alert and `38 ^ code` while one is shown: **39 (code 1)** with the Filter Change counter at 0 (panel: CHANGE FILTER), **37 (code 3)** with the ClearRay counter at 0 and the filter counter reset (panel: CHANGE CLEARRAY BULB), and 38 again after both counters were reset. The panel shows **one message at a time**: with both counters at 0 it showed only CHANGE FILTER and the byte read 39; CHANGE CLEARRAY BULB appeared only after the filter counter was reset, and the byte changed in the same minute. Whether a fixed priority or simply the order in which they came due decides which one is shown is not settled: the filter came due first (two passes before ClearRay), so this test cannot tell. Nothing else in the frame changed when an alert came on except the counter fields (`f3` 251 → 250 for the filter; `f13` stayed on the main screen) and `f10` bit 5 (§7).
 
-The numbers match the error codes of Jacuzzi's Prolink status frame, which has a single error-code byte (pyjacuzzi `docs/ProlinkMessageTypes.txt`): 1 clean filters, 2 drain and refill the water, 3 replace the ClearRay bulb, 11 / 12 flow switch open / closed, 13–18 temperature sensor, 19 / 20 controller temperature, 21 ProClarity Depth filter, 22 / 23 / 28 / 29 water too hot, 24 / 25 shorted flow switch, 26 water more than 20 °F below the set point, 27 freeze. The 680 manuals list only part of the same conditions (GalKar83's comparison, below). COOL has the same thresholds as Jacuzzi's code 26 (20 °F below the set point, heating until within 15 °F). So the table is a starting point for part of the 680 messages, not a mapping of all of them. **Only codes 1 and 3 are confirmed on a 680; everything else is by analogy**, including whether 2 is CHANGE WATER (not tested: the 680 menu cannot set Water Refresh to 0, so it needs the counter to run out). None of the faults has been provoked, and FL--3, the T--OH / H--OH split and the watchdog display may use codes that are not in the Jacuzzi table at all.
+The numbers match the error codes of Jacuzzi's Prolink status frame, which has a single error-code byte (pyjacuzzi `docs/ProlinkMessageTypes.txt`): 1 clean filters, 2 drain and refill the water, 3 replace the ClearRay bulb, 11 / 12 flow switch open / closed, 13–18 temperature sensor, 19 / 20 controller temperature, 21 ProClarity Depth filter, 22 / 23 / 28 / 29 water too hot, 24 / 25 shorted flow switch, 26 water more than 20 °F below the set point, 27 freeze. The 680 manuals list only part of the same conditions (GalKar83's comparison, below). COOL has the same thresholds as Jacuzzi's code 26 (20 °F below the set point, heating until within 15 °F). So the table is a starting point for part of the 680 messages, not a mapping of all of them. **Only codes 1, 2 and 3 are confirmed on a 680; everything else is by analogy.** Code 2 is CHANGE WATER: when the Water Refresh counter ran out, the panel showed WATER CHANGE, and `first ^ last` read 36 (38 ^ 2), with the filter counter Off and ClearRay not due (GalKar83; frame `70 70 14 75 7A 75 78 83 78 7F 3A 7F 42 63 48 6D 20 67 65 7F 6A EB 41 E9 6E 6F 6C 44 0D 33 50 51 54`). None of the faults has been provoked, and FL--3, the T--OH / H--OH split and the watchdog display may use codes that are not in the Jacuzzi table at all.
 
 | Message | Jacuzzi / Prolink code (`first ^ last` = 38 ^ code) | 680, manual 6530-681EE | 680, manuals 6530-681G and 6530-681EG | Seen on the 680 |
 |---|---|---|---|---|
 | Change Filter | 1 (39) | `CHANGE FILTER` | `CHANGE FILTER` | **yes** (39) |
-| Change Water | 2 (36) | `CHANGE WATER` | `CHANGE WATER` | no |
+| Change Water | 2 (36) | `CHANGE WATER` | `CHANGE WATER` | **yes** (36) |
 | Change ClearRay Bulb | 3 (37) | `CHANGE CLEARRAY BULB` | `CHANGE CLEARRAY BULB` | **yes** (37) |
 | Flow switch open | 11 (45) | `FL--1` | `FL--1` | no |
 | Flow switch closed | 12 (42) | `FL--2` | `FL--2` | no |
@@ -717,16 +727,16 @@ The numbers match the error codes of Jacuzzi's Prolink status frame, which has a
 
 *none* means the message is not in that table or manual; it does not mean the code cannot appear
 in the frame. The Jacuzzi codes are from pyjacuzzi `docs/ProlinkMessageTypes.txt`; the 680 messages
-are from the panel-display sections (13.x) of the manuals (comparison by GalKar83, [pete-jorgensen/SundanceHotTub2MQTT#14](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/pull/14)).
+are from the panel-display sections (13.x) of the manuals (comparison by GalKar83).
 GalKar83's 680 component reports an alert code that is not in the table as "Unknown error (code N)".
 
-**On the 780** the saved `C4` frames all have `first ^ last` = 38 (§3.8), but the frames from the period with the filter alert showing (the three-day log, `f3` = 250) were not kept as raw frames, so this is neither confirmed nor ruled out there. The raw frame recorder then read `first ^ last` = 38 in all 1,205,721 `C4` frames over five days with no alert showing, which fits but does not test the code. When the FC counter reaches 0 the byte should read 39.
+**On the 780** the recorded `C4` frames all have `first ^ last` = 38 (§3.8), but no raw frames were recorded with the filter alert showing (the three-day log, `f3` = 250 holds decoded fields only), so this is neither confirmed nor ruled out there. The raw frame recorder then read `first ^ last` = 38 in all 1,205,721 `C4` frames over five days with no alert showing, which fits but does not test the code. When the FC counter reaches 0 the byte should read 39.
 
 **How to get an alert without waiting for the counters** (680): the service counters fall by one at the spa clock's midnight (§6.2), so the spa clock was set to 11:59 PM through the TIME menu and left to pass midnight. Each pass lowers all three counters (Filter Change, ClearRay, Water Refresh) by one day and moves the spa date forward by one day; it works any number of times on the same day, so a counter at n days needs n passes. The clock and date were then set back and the counters stay lowered. The display key of §3.12 follows the UV days, so a driver that learns it has to re-learn it after the jump (the 680 component lost the main screen for about 10 minutes after a three-day jump).
 
 ### 6.7 Can the UV days exceed 255, keyed by the low byte? (GalKar83's 680, untested here)
 §3.12 limits UV to one byte because no tub here has been seen above 132. GalKar83's 680 component
-([pete-jorgensen/SundanceHotTub2MQTT#8](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/8) and its README §9) reports a ClearRay counter of 320–334 days with the
+(its README §9) reports a ClearRay counter of 320–334 days with the
 display key equal to its **low byte**: `f13` on the home screen = `UV days & 0xFF`. If that holds on
 the 780, the bridge's refusal above 250 could become "learn the high byte from the UV screen".
 Untested here; it needs a UV setting above 255 on this tub.
@@ -745,49 +755,49 @@ The fold and checksum are the same on every board seen so far (`a ^ b ^ 1` per p
 
 Boards and sources:
 
-- **780** — this repository: the cells below come from this document (§2, §3), checked against
-  the saved 780 captures (`python3 tools/cross_model_check.py <files>`). Where a cell gives a
-  count, it is from those captures.
+- **780** — this repository: the cells below come from this document (§2, §3). Where a cell
+  gives a count, it is a count of recorded 780 frames; `python3 tools/cross_model_check.py
+  <files>` checks a set of recorded frames against the cells.
 - **680** — Sundance 680 series, Peyton 2020, controller P/N 6600-158, board PN 24168_C. Source:
   [GalKar83/sundance-rs485-controller](https://github.com/GalKar83/sundance-rs485-controller), README
   §5–§9; checked on the spa.
 - **Montclair** — a Sundance 780-series tub, controller SD780, P/N 6600-601, 50 Hz version, V2.07
-  (fafnfrank, [pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5)). Only the fields decodable from the three frames in that issue (one
+  (fafnfrank's report). Only the fields decodable from the three frames in that report (one
   capture) and fafnfrank's own report there; the rest is `unknown`.
 
 | Field | 780 | 680 | Montclair |
 |---|---|---|---|
-| **f0** | hour `^ 6` ✅ (per §2) | hour `^ 6` ✅ | hour `^ 6` ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5), one capture) |
+| **f0** | hour `^ 6` ✅ (per §2) | hour `^ 6` ✅ | hour `^ 6` ✅ (one capture) |
 | **f1** b2 | pump 2 ✅ (per §2) | Jet 2 running ✅ | unknown |
-| **f1** b3 | no test possible ❓ — clear in all 339 frames of the three later panel captures; no lock was set in them. GalKar83's report (sundance-rs485-controller README §6) gives Access Lock; it needs a 780 capture with the lock on (§7 open captures) | **Access Lock** active ✅; set from the ESP by the LOCK menu walk (confirmed by this bit) and released by one 0xCC 209 ✅ | unknown |
+| **f1** b3 | no test possible ❓ — clear in all 339 frames of the three later panel captures; no lock was set in them. GalKar83's report (sundance-rs485-controller README §6) gives Access Lock; it needs a 780 capture with the lock on (§7.1) | **Access Lock** active ✅; set from the ESP by the LOCK menu walk (confirmed by this bit) and released by one 0xCC 209 ✅ | unknown |
 | **f1** b5 | moves with circulation, unnamed 🟡 (per §6.1). At the one circulation start captured it set after b7 and before b6, all within one second (1 of 1); it also clears while circulation keeps running when pump 1 starts (3 of 3) and came back about 5 min after pump 1 stopped (1 seen) | Jet 1 low speed **commanded**; leads b6 by ~1 s 🟡. Also cleared by a Jets 1 press during the automatic circulation (f1 96 → 64) and back about 5 min later (1 seen), as on the 780 | unknown |
 | **f1** b6 | lags circulation, unnamed 🟡 (per §6.1) | Jet 1 low speed **running**, any reason ✅ | unknown |
 | **f1** b7 | manual circulation ✅ (per §3.1) | manual circulation (Jet 1 low started by the circulation button) ✅ | unknown |
 | **f1** b0, b1, b4 | unknown | never set ❓ | unknown |
-| **f2** b0–b2 | weekday, Sunday = 0 ✅ (424 frames, §6.3) | weekday, Sunday = 0 ✅ (22–25 Oct 2026, power-up date; Saturday 7 Nov = 6; with the date set to Wednesday 8 Jul 2026 = 3) | unknown |
+| **f2** b0–b2 | weekday, Sunday = 0 ✅ (424 frames, §6.3) | weekday, Sunday = 0 ✅ (checked across several spa dates, among them a Saturday = 6 and a Wednesday = 3) | unknown |
 | **f2** b3 | unknown | Jet 1 low speed (pump side) ✅ | unknown |
 | **f2** b4 | pump 1 ✅ (per §2) | Jet 1 high speed ✅ | unknown |
 | **f2** b5 | a value is being **edited**, the set point included ✅ (18 of 18 rises came as `f13` entered an edit state, four captures); a set point change held it for 8 s (1 seen), as on the 680. Agrees with GalKar83's report (sundance-rs485-controller README §6) on the three later panel captures: 16 rises, each with `f13` entering an edit screen, and each fall as the edit closes (for example `f2` 36 → 4 with `f15` 20 → 0 as an edit closes; five more falls in the panel walk and the service-timer edits likewise) | a menu value is being **edited** ✅; set for about 8 s after each set point change | unknown |
 | **f2** b6 | unknown | never set ❓ | unknown |
-| **f2** b7 | clear in all 424 saved frames (85 from the first capture, 339 from the three later panel captures), including 23 with the year at 2014 ❓. GalKar83's report (sundance-rs485-controller README §6) says set while Water Refresh is Off. Not testable here: `f12` = 0 in 27 of 86 panel-walk frames in the saved panel captures (before the H2O screen was visited) with b7 clear in all 27. So on the 780 either 0 meant "due" and not Off, or b7 does not exist. A capture with H2O saved as Off would decide it | set while **Water Refresh is Off**, and after a power loss until the clock is set ✅ | unknown |
+| **f2** b7 | clear in all 424 saved frames (85 from the hand-operated capture, 339 from the three later panel captures), including 23 with the year at 2014 ❓. GalKar83's report (sundance-rs485-controller README §6) says set while Water Refresh is Off. Not testable here: `f12` = 0 in 27 of 86 panel-walk frames in the saved panel captures (before the H2O screen was visited) with b7 clear in all 27. So on the 780 either 0 meant "due" and not Off, or b7 does not exist. A capture with H2O saved as Off would decide it | set while **Water Refresh is Off**, and after a power loss until the clock is set ✅ | unknown |
 | **f3** | Filter Change days, `f3 ^ 250`; 250 = 0 ✅ (menu walk, §3.11) | Filter Change days, `f3 ^ 250`; raw 250 means Off **or** due ✅ | unknown |
 | **f4** | b6 = circulation pump running (either mode); rest constant `0b101` ✅ (per §3.1) | constant 6; no separate circulation pump on this model 🟡; unchanged (6) while CHANGE FILTER and CHANGE CLEARRAY BULB were showing, so it is not the alert code (§6.5) | unknown |
-| **f5** | water temperature `^ 2`, °F ✅ (per §2) | water temperature `^ 2`; half °C in °C mode, whole °F in °F mode ✅ | `^ 2`, half °C (×2) ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5)) |
+| **f5** | water temperature `^ 2`, °F ✅ (per §2) | water temperature `^ 2`; half °C in °C mode, whole °F in °F mode ✅ | `^ 2`, half °C (×2) ✅ |
 | **f6** | heat mode 32 Auto, 34 Eco, 36 Day ✅ (per §2) | 32 Auto, 34 Eco, 36 Day ✅ (16 for under 1 s at power-up) | unknown |
-| **f7** | `(day << 3) XOR month` ✅ (§3.3) | `(day << 3) XOR month` ✅ (8 Jul 2026 set on the spa); ambiguous, e.g. 22 Oct and 23 Feb both 186 | unknown |
-| **f8** | set point, °F ✅ (per §2) | set point; half °C or whole °F ✅ | half °C (×2) ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5)) |
-| **f9** | year − 2000, **no XOR** ✅ (§3.3) | year − 2000 **XOR 1** ✅ (2026; power-up default reads 2014) | year − 2000, no XOR ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5): 26) |
+| **f7** | `(day << 3) XOR month` ✅ (§3.3) | `(day << 3) XOR month` ✅ (a date set on the spa); ambiguous, e.g. 22 Oct and 23 Feb both 186 | unknown |
+| **f8** | set point, °F ✅ (per §2) | set point; half °C or whole °F ✅ | half °C (×2) ✅ |
+| **f9** | year − 2000, **no XOR** ✅ (§3.3) | year − 2000 **XOR 1** ✅ (2026; power-up default reads 2014) | year − 2000, no XOR ✅ (26) |
 | **f10** b4 | no test possible ❓ — clear in all 339 frames of the three later panel captures; no lock was set in them. GalKar83's report (sundance-rs485-controller README §6) gives Temperature Lock; it needs a 780 capture with the lock on | **Temperature Lock** active ✅; set from the ESP by the LOCK menu walk (confirmed by this bit) and released by one 0xCC 209 ✅ | unknown |
 | **f10** b6 | heater on ✅ (per §2) | heater on ✅ (forced run: set 5 s after the set point was raised by 1 °C; cleared 4 min 45 s after it came on, with the set point restored after 35 s) | unknown |
 | **f10** b7 | automatic circulation ✅ (per §3.1) | scheduled filtration cycle and the power-up purge ✅; **not** the daily cleanup (stayed 0 through a whole cleanup with no cycle at 12:00; it rose at the cleanup only when a cycle started at that moment) | unknown |
 | **f10** b0–b3, b5 | unknown | b5 🟡 set during the scheduled filtration cycle while the ClearRay counter is 0 (seen once: it came on at the start of the next cycle after the counter ran out, stayed on for the whole cycle, was clear while the pump was off, and went off when the ClearRay counter was saved above 0); b0–b3 never set ❓. The alert messages are not here but in the last byte of the frame (see frame) | unknown |
-| **f11** | minute ✅ (per §2) | b0–b6 minute ✅; b7 never set ❓ | minute ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5)) |
+| **f11** | minute ✅ (per §2) | b0–b6 minute ✅; b7 never set ❓ | minute ✅ |
 | **f12** | Water Refresh days, plain ✅ (§3.12) | Water Refresh days, plain; 0 = Off or due (f2 b7 tells them apart) ✅ | unknown |
-| **f13** | panel state XOR the UV (ClearRay) days ✅ (§3.12) | panel state XOR the low byte of the ClearRay days ✅, the same formula as the 780. The 680's state numbers equal the 780's (home 0, PF 7, HEAT 14, FC 17, UV 20, H2O 23, TIME 26, DATE 31, TEMP 36, LANG 39, LOCK 42; no SF on the 680; TEMP edit 37 / 38 and LANG edit 40 / 41 seen); the 680 README lists them as state XOR 78 (home 78, PF 73, ...), which is why its key reads `(days & 0xFF) ^ 78`. The key follows the low byte above 255 as well (set on the spa 2026-10-31) | unknown |
-| **f14** | temperature-like value V, **XOR 32 while the circulation pump runs** ✅: with b5 undone, `(f5 ^ 2) − f14` is −1 to +3 in 424 of 424 frames (four captures, both circulation states); b5 flipped at the one circulation start captured and at neither pump 1 edge (0 of 2). b6 has been 1 in every frame (only °F seen); b7 = daily cleanup ✅: set at spa 12:00 while pump 1 runs for 1 min and then pump 2 for 1 min, clear at all other times (5 of 5 days, §3.4). GalKar83's report (sundance-rs485-controller README §6) names b1 = Settings Lock, b2 = Service Lock, b6 = °F. Not testable here: the only `f14` changes with b1 or b2 flipped are V dither and pump starts (for example, in the saved light and clock capture, 98 → 68 as the pump starts), and no lock event is in any capture. b6 agrees but is one-sided (set in every frame, never a °C frame) | second water-temperature sensor V in °F, `(f14 & 0x3F) + 64` ✅ (981 frames, 11–12 Nov 2026, panel in °C, no lock set: 0 to +1 °F from the main sensor in 357 of 388 frames while the pump circulates, −3 to +2 °F in 592 of 593 when nothing runs; with no flow it cools below the water and rises about 2 °F within 1–2 min of a circulation start); b5 flips while the pump runs (Jet 1 on the 680) ✅; b6 = °F flag ✅ (clear in °C mode while the value still reads +64); b1 / b2 flip with the Settings / Service Lock ✅ (seen as a flip within 5 s of the panel event, 2026-10-25; V is within 0 to −3 °F of the main sensor, the same size as bits 0–2, so the absolute lock state cannot be read from f14 alone); **b7 = daily cleanup** 🟡 (set at spa 12:00 until Jet 2 stops; Jet 2 runs for 1 min starting 1 min after 12:00; not set at the other three cycles. With the first filtration cycle moved from 12:00 to 13:00 it still set at 12:00 and cleared at 12:02, so it follows spa noon, not the cycle start: one test) | unknown |
-| **f15** | the value of the menu field being edited; 0 otherwise ✅ (§3.11; the hour and minute are keyed by each other) | value shown on the current menu screen; encoding depends on the screen ✅. LANG edit screen (2026-11-09, keys 14 and 68): f15 rises by 1 per Warmer press (mod 4) from a first value that is the same for every stored language (1 on both English and Spanish at key 14), the cycle order depends on the stored language (English → French → Spanish → German from English; Spanish → French → German → English from Spanish) and a quick Warmer + save can leave no frame, so the stored language cannot be read from the bus on the 680 | unknown |
-| **frame** | `C4` payload 33 bytes, `CA` 29; the fold reads all but the last, and the last byte is the per-frame mask (the first payload byte XOR 38 in `C4`, XOR 102 in `CA`), no data seen in it ✅ (§3.8); the raw frame recorder read `first ^ last` = 38 in 1,205,721 of 1,205,721 `C4` frames over five days with no alert showing (§6.5). In `CA`, mask ^ (`0x24` + position) leaves plaintext (622 of 622 frames); in `C4` not in that form ❓ | `C4` payload 33 bytes, `CA` 29, the last byte is the per-frame mask: the first payload byte XOR 38 in `C4` (43 of 43 frames), XOR 102 in `CA` (all frames), as on the 780 ✅ (live raw frames, 2026-11-08). `CA` at rest after XOR with the last byte is `66 DA 26 27 28 29 2A 4F 2C 2D 2E D0 30 … 3F`, the 780 pattern. In `C4` the fixed bytes agree with the 780's where both are constant (positions 0, 4, 7, 11, 12, 13, 17). Positions 3 and 9 are constant on the 680 even while circulation runs: at a natural circulation start (2026-11-08 17:59:58) 3 stayed `0x23` and 9 stayed `0x29` (after XOR with the last byte), and they did not move with Jet 1 on high either, whereas on the 780 they carry f1 b7 and f4 b6 at a circulation start. What did move at that circulation start on the 680: 2 `0x22` → `0x42` (bit 6), 5 `0x2d` → `0x25` (bit 3) and 21 `0x3d` → `0xbd` (f10 b7); with Jet 1 on high 2 → `0x62` (bit 5) and 5 → `0x3d` (bit 4). The positions that moved in the set point, light, Jets 1 and heater tests were only f1 (2), f2 (5), f8 (16), f10 (21), f11 (22), f13 (26) and f15 (30, 31), so nothing hidden was seen in `C4` ✅. **The last byte of `C4` also carries the alert code:** `first ^ last` = `38 ^ code`, 38 with no alert, 39 = CHANGE FILTER (code 1), 37 = CHANGE CLEARRAY BULB (code 3), one code at a time ✅ (2026-11-16, §6.5) | payload four bytes longer: `C4` length `0x2A` (44 bytes) against `0x26` (per [garbled1/pybalboa#122](https://github.com/garbled1/pybalboa/issues/122) and [pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5)) |
-| **0xCC** | code = `a ^ b`, **no `^ 1`** (the bridge sends `code, 0`): Up 225, Down 226, Pump 1 228, Pump 2 229, Circulation 239, light 241 / 242, Menu 254, all seen as panel presses ✅; 224 = nothing pressed. 228 started pump 1 (1 of 1), 229 pump 2 (2 of 2). In this form §5b's four frames are 229, 229, 228, 228 | code = `a ^ b`, no `^ 1` (the contributor's ESP firmware log prints `a ^ b ^ 1`, the code with bit 0 flipped): idle 224; Warmer 225, Cooler 226, Jets 1 228, Jets 2 229, Circulation 239, light 241/242, Menu 254, Menu held 209 ✅. A single 209 sent from the ESP's own channel, with no 254 stream before it, releases Access, Temperature, Settings and Service Lock ✅ (2026-11-08); the controller also applies the locks to the ESP's own presses (Temperature Lock: the set point is never accepted; Access Lock: the light does not change) ✅ | code = `a ^ b` (bytes 5 and 6 of the frame) ✅: Temp Up 225, Temp Down 226, Pump 1 228, Pump 2 229, Light 241, Light mode 242, ClearRay 239, from seven command frames. Sent from the reporter's own ESP32 client they act like the panel's presses: 239 starts the circulation pump and the panel shows "ClearRay" ✅ ([pete-jorgensen/SundanceHotTub2MQTT#5](https://github.com/pete-jorgensen/SundanceHotTub2MQTT/issues/5), fafnfrank) |
+| **f13** | panel state XOR the UV (ClearRay) days ✅ (§3.12) | panel state XOR the low byte of the ClearRay days ✅, the same formula as the 780. The 680's state numbers equal the 780's (home 0, PF 7, HEAT 14, FC 17, UV 20, H2O 23, TIME 26, DATE 31, TEMP 36, LANG 39, LOCK 42; no SF on the 680; TEMP edit 37 / 38 and LANG edit 40 / 41 seen); the 680 README lists them as state XOR 78 (home 78, PF 73, ...), which is why its key reads `(days & 0xFF) ^ 78`. The key follows the low byte above 255 as well (ClearRay days set above 255 on the spa) | unknown |
+| **f14** | temperature-like value V, **XOR 32 while the circulation pump runs** ✅: with b5 undone, `(f5 ^ 2) − f14` is −1 to +3 in 424 of 424 frames (four captures, both circulation states); b5 flipped at the one circulation start captured and at neither pump 1 edge (0 of 2). b6 has been 1 in every frame (only °F seen); b7 = daily cleanup ✅: set at spa 12:00 while pump 1 runs for 1 min and then pump 2 for 1 min, clear at all other times (5 of 5 days, §3.4). GalKar83's report (sundance-rs485-controller README §6) names b1 = Settings Lock, b2 = Service Lock, b6 = °F. Not testable here: the only `f14` changes with b1 or b2 flipped are V dither and pump starts (for example, in the saved light and clock capture, 98 → 68 as the pump starts), and no lock event is in any capture. b6 agrees but is one-sided (set in every frame, never a °C frame) | second water-temperature sensor V in °F, `(f14 & 0x3F) + 64` ✅ (981 frames over two days, panel in °C, no lock set: 0 to +1 °F from the main sensor in 357 of 388 frames while the pump circulates, −3 to +2 °F in 592 of 593 when nothing runs; with no flow it cools below the water and rises about 2 °F within 1–2 min of a circulation start); b5 flips while the pump runs (Jet 1 on the 680) ✅; b6 = °F flag ✅ (clear in °C mode while the value still reads +64); b1 / b2 flip with the Settings / Service Lock ✅ (seen as a flip within 5 s of the panel event; V is within 0 to −3 °F of the main sensor, the same size as bits 0–2, so the absolute lock state cannot be read from f14 alone); **b7 = daily cleanup** 🟡 (set at spa 12:00 until Jet 2 stops; Jet 2 runs for 1 min starting 1 min after 12:00; not set at the other three cycles. With the first filtration cycle moved from 12:00 to 13:00 it still set at 12:00 and cleared at 12:02, so it follows spa noon, not the cycle start: one test) | unknown |
+| **f15** | the value of the menu field being edited; 0 otherwise ✅ (§3.11; the hour and minute are keyed by each other) | value shown on the current menu screen; encoding depends on the screen ✅. LANG edit screen (keys 14 and 68): f15 rises by 1 per Warmer press (mod 4) from a first value that is the same for every stored language (1 on both English and Spanish at key 14), the cycle order depends on the stored language (English → French → Spanish → German from English; Spanish → French → German → English from Spanish) and a quick Warmer + save can leave no frame, so the stored language cannot be read from the bus on the 680 | unknown |
+| **frame** | `C4` payload 33 bytes, `CA` 29; the fold reads all but the last, and the last byte is the per-frame mask (the first payload byte XOR 38 in `C4`, XOR 102 in `CA`), no data seen in it ✅ (§3.8); the raw frame recorder read `first ^ last` = 38 in 1,205,721 of 1,205,721 `C4` frames over five days with no alert showing (§6.5). In `CA`, mask ^ (`0x24` + position) leaves plaintext (622 of 622 frames); in `C4` not in that form ❓ | `C4` payload 33 bytes, `CA` 29, the last byte is the per-frame mask: the first payload byte XOR 38 in `C4` (43 of 43 frames), XOR 102 in `CA` (all frames), as on the 780 ✅ (live raw frames). `CA` at rest after XOR with the last byte is `66 DA 26 27 28 29 2A 4F 2C 2D 2E D0 30 … 3F`, the 780 pattern. In `C4` the fixed bytes agree with the 780's where both are constant (positions 0, 4, 7, 11, 12, 13, 17). Positions 3 and 9 are constant on the 680 even while circulation runs: at a natural circulation start 3 stayed `0x23` and 9 stayed `0x29` (after XOR with the last byte), and they did not move with Jet 1 on high either, whereas on the 780 they carry f1 b7 and f4 b6 at a circulation start. What did move at that circulation start on the 680: 2 `0x22` → `0x42` (bit 6), 5 `0x2d` → `0x25` (bit 3) and 21 `0x3d` → `0xbd` (f10 b7); with Jet 1 on high 2 → `0x62` (bit 5) and 5 → `0x3d` (bit 4). The positions that moved in the set point, light, Jets 1 and heater tests were only f1 (2), f2 (5), f8 (16), f10 (21), f11 (22), f13 (26) and f15 (30, 31), so nothing hidden was seen in `C4` ✅. **The last byte of `C4` also carries the alert code:** `first ^ last` = `38 ^ code`, 38 with no alert, 39 = CHANGE FILTER (code 1), 37 = CHANGE CLEARRAY BULB (code 3), one code at a time ✅ (§6.5) | payload four bytes longer: `C4` length `0x2A` (44 bytes) against `0x26` (fafnfrank's report) |
+| **0xCC** | code = `a ^ b`, **no `^ 1`** (the bridge sends `code, 0`): Up 225, Down 226, Pump 1 228, Pump 2 229, Circulation 239, light 241 / 242, Menu 254, all seen as panel presses ✅; 224 = nothing pressed. 228 started pump 1 (1 of 1), 229 pump 2 (2 of 2). In this form §5b's four frames are 229, 229, 228, 228 | code = `a ^ b`, no `^ 1` (the contributor's ESP firmware log prints `a ^ b ^ 1`, the code with bit 0 flipped): idle 224; Warmer 225, Cooler 226, Jets 1 228, Jets 2 229, Circulation 239, light 241/242, Menu 254, Menu held 209 ✅. A single 209 sent from the ESP's own channel, with no 254 stream before it, releases Access, Temperature, Settings and Service Lock ✅; the controller also applies the locks to the ESP's own presses (Temperature Lock: the set point is never accepted; Access Lock: the light does not change) ✅ | code = `a ^ b` (bytes 5 and 6 of the frame) ✅: Temp Up 225, Temp Down 226, Pump 1 228, Pump 2 229, Light 241, Light mode 242, ClearRay 239, from seven command frames. Sent from the reporter's own ESP32 client they act like the panel's presses: 239 starts the circulation pump and the panel shows "ClearRay" ✅ (fafnfrank) |
 | **0xCA** | same positions ✅ (§3.5, 621 frames, colours read at the panel): L1 brightness 100 / 66 / 33; L4 mode, 128 = colour fade, fixed colours 2 blue, 7 magenta, 6 red; L2 / L6 / L8 = B / G / R; L9 cycle time, 2 or 4 in fade, 0 on a fixed colour; L0 = 189, L3 = 60, L5 = 255 constant | same positions ✅ (light-cycle test): L1 100 on / 0 off (no brightness steps), L4 mode, L2 = blue, L6 = green, L8 = red, 0–255 per mode (Blue 2: L2 255; Green 3: L6 255; Red 6: L8 255; Violet 7: L2 = L8 = 127); L9 blend speed (2 fast, 4 slow); L0 = 189, L3 = 100, L5 = 255 constant; L7 0 so far ❓ | unknown |
 
 Differences worth noting between models: f9 (the extra XOR on the 680), f4 (the circulation pump

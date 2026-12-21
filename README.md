@@ -2,7 +2,7 @@
 
 A Python bridge that joins a Sundance spa's RS485 panel bus over a TCP serial gateway and
 publishes the spa to Home Assistant via MQTT discovery. It runs as one Docker container next
-to my Home Assistant and gives me local control of my Sundance 780 with no cellular (ProLink)
+to Home Assistant and gives local control of a Sundance 780 spa with no cellular (ProLink)
 or Wi‑Fi (SmartTub) module and no cloud.
 
 ```mermaid
@@ -47,7 +47,7 @@ Created by discovery under the `homeassistant/` prefix, device **hottub**:
 
 | Entity | Type | Notes |
 | --- | --- | --- |
-| Temperature | `climate` | Current temp, set temp, heat action; °F, 60–104 °F |
+| Temperature | `climate` | Current temp, set temp, heat action; °F, 60–104 °F. Preset = heat mode (`auto` / `eco` / `day`), set through the HEAT menu |
 | Pump1, Pump2 | `switch` | Jet pumps |
 | ManualCircPump | `switch` | The ClearRay / manual circulation button. Starts a manual run from off, stops one from manual. While circulation runs for heat, a filter cycle or the jets, the spa ignores the button, so the bridge refuses the command (`DECODING.md` §3.1) |
 | Circulation Locked | `binary_sensor` | On while circulation runs automatically and the manual switch cannot change it |
@@ -62,8 +62,8 @@ Created by discovery under the `homeassistant/` prefix, device **hottub**:
 | Raw undecoded protocol fields | `sensor` | Diagnostic, disabled by default — for answering long-baseline questions from the recorder |
 
 Light effects: Off, White, Blue, Violet, Red, Amber, Green, Aqua, Slow Blend, Fast Blend,
-Frozen Blend. Heat modes decoded: AUTO, ECO, DAY. The heat mode is read-only: its panel edit
-has not been recorded yet, so the bridge does not change it (`DECODING.md` §3.11 *Heat mode*).
+Frozen Blend. Heat modes: AUTO, ECO, DAY, set as the climate preset (`DECODING.md` §3.11
+*Heat mode*).
 
 **Only Sundance tubs.** Jacuzzi tubs emit a different, plaintext message family (`0x16` /
 `0x17` / `0x23`); run through the Sundance XOR decoder they produce plausible nonsense, so they
@@ -187,6 +187,7 @@ Other projects speak the same family of RS485 protocols. Pick by what your spa a
 - [garbled1/pybalboa](https://github.com/garbled1/pybalboa) (Apache-2.0): the Python library for Balboa spas. Home Assistant's own `balboa` integration uses it. This repo's Sundance decode is proposed as a Sundance client for it in [issue #122](https://github.com/garbled1/pybalboa/issues/122). Use it if your spa has a Balboa Wi-Fi module.
 - [Iraithium/sundance-rs485-controller](https://github.com/Iraithium/sundance-rs485-controller): an ESPHome component for Sundance spas on a plain ESP32, built on this decode. Home Assistant finds it with no MQTT bridge. The repository has no licence file, so this README links to it and does not reuse it.
 - [GalKar83/sundance-rs485-controller, branch `sundance-680`](https://github.com/GalKar83/sundance-rs485-controller/tree/sundance-680): an ESPHome component and Home Assistant setup for the Sundance **680** series (Peyton), a fork of the Iraithium project above. It adds the 680 menu walks (clock, filter, service counters, heater mode), the panel locks, heating plans and a dashboard, and its 680 findings are in the 680 column of [`DECODING.md`](DECODING.md). Use it if you have a 680. The files written for it are under the PolyForm Noncommercial License (commercial use needs the author's permission); the parts that come from the Iraithium component have no licence. So this README links to it and does not reuse it.
+- [lmaertin/sundance-legacy-panel-decoder](https://github.com/lmaertin/sundance-legacy-panel-decoder): for Sundance **880** series spas made before 2016, which have no RS485 bus. Their panel cable (J7) carries a clocked shift-register bus, so this repo's decode does not apply. That project decodes the bus and bridges it to Home Assistant by MQTT with a Raspberry Pi Pico 2 W. Use it if you have a pre-2016 880.
 - [dhmsjs/pyjacuzzi](https://github.com/dhmsjs/pyjacuzzi) (Apache-2.0): a Python decoder for Jacuzzi spas that extends pybalboa. This repo is Sundance-only, so Jacuzzi owners should start here.
 - [jackbrown1993/Jacuzzi-RS485](https://github.com/jackbrown1993/Jacuzzi-RS485): an RS485 bridge for the Jacuzzi J335. Jacuzzi owners should read it.
 - [ccutrer/balboa_worldwide_app](https://github.com/ccutrer/balboa_worldwide_app): a Ruby bridge that publishes Balboa spas over MQTT. It has no licence file. Use it if you prefer Ruby and have a standard Balboa board.
@@ -203,3 +204,7 @@ Apache 2.0 — see [`LICENSE`](LICENSE).
 This is an unofficial project and is not affiliated with Balboa Water Group, Sundance or
 Jacuzzi. Modifying or wiring into a spa's control bus may void warranties and carries risk of
 damage or injury. Use entirely at your own risk.
+
+## Works without Home Assistant?
+
+Home Assistant is optional: the bridge needs the RS485 gateway and the broker only, and `python3 tools/test_decode.py` runs with no HA.

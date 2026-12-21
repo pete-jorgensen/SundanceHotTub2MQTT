@@ -382,26 +382,23 @@ def service_job(name, days, uv_now):
     return job
 
 
-# Heat mode: f6 reads 32 AUTO / 34 ECO / 36 DAY (HEAT_MODE_MAP in sundanceRS485). The HEAT screen
-# (state 14) is reached by three MENU presses and was seen showing AUTO - but no HEAT edit has
-# ever been recorded: no capture holds state 15 or 16, f6 is 32 in every saved frame, and
-# nothing says which button changes the mode, in what order the modes step, or how it saves
-# (DECODING.md 3.11). So the driver changes nothing here; it only reports that the spa is
-# already in the asked mode. The ECO / DAY codes were matched to the panel display, but the
-# presses that set those modes were not logged.
+# Heat mode: f6 reads 32 AUTO / 34 ECO / 36 DAY (HEAT_MODE_MAP in sundanceRS485). As seen at the
+# panel (DECODING.md 3.11): three MENU presses reach HEAT (14); UP opens the edit
+# unchanged (15) with f15 0 at AUTO; each further UP steps the mode AUTO -> ECO -> DAY -> AUTO with
+# the state changed (16) and f15 = 1, 2, 0, so f6 = 32 + 2 * f15; Pump 1 saves back to HEAT. MENU
+# does nothing in the edit. DOWN was not pressed, so the job only steps UP, cyclically. A save that
+# CHANGES f6 has not been seen (the walk saved AUTO), so the job reads f6 back and fails if it
+# does not read the asked mode.
 HEAT_MODES = {"AUTO": 32, "ECO": 34, "DAY": 36}
-HEAT_EDIT_MISSING = (
-    "changing the heat mode is not driven: the HEAT edit has never been recorded at the panel "
-    "(which button changes it, the order AUTO/ECO/DAY step in, and how it saves). "
-    "Needed: a bridge log of a person changing HEAT AUTO -> ECO -> DAY -> AUTO at the panel")
-
-
-class NotObserved(ValueError):
-    """A setting whose panel edit has not been recorded, so the bridge will not press for it."""
+HEAT_EDIT = SCREEN["HEAT"] + 2
+OPENED["HEAT"] = SCREEN["HEAT"] + 1
+SCREEN_NAME[OPENED["HEAT"]] = "HEAT (unchanged)"
+SCREEN_NAME[HEAT_EDIT] = "HEAT mode"
+EDIT_CODES = EDIT_CODES | {OPENED["HEAT"], HEAT_EDIT}
 
 
 def heat_mode_job(mode, current):
-    """None if the spa already reads `mode` (`current` is f6); NotObserved for any change.
+    """None if the spa already reads `mode` (`current` is f6), else the MenuJob that sets it.
 
     ValueError for a mode the spa does not have, or while f6 has not been read."""
     mode = str(mode).strip().upper()
@@ -409,6 +406,16 @@ def heat_mode_job(mode, current):
         raise ValueError("heat mode must be one of %s" % ", ".join(HEAT_MODES))
     if current not in HEAT_MODES.values():
         raise ValueError("the spa has not reported a known heat mode yet (f6 = %r)" % (current,))
-    if HEAT_MODES[mode] == current:
+    want = HEAT_MODES[mode]
+    if want == current:
         return None
-    raise NotObserved(HEAT_EDIT_MISSING)
+    steps = _to("HEAT") + [
+        Press(BTN_UP, OPENED["HEAT"]),
+        Press(BTN_UP, HEAT_EDIT),        # steps the mode once, and marks it changed
+        Adjust(HEAT_EDIT, [(plain, (want - 32) // 2)], "heat mode", period=[3], cyclic=True),
+        Press(BTN_SELECT, SCREEN["HEAT"]),
+    ]
+
+    def check(spa):
+        return None if spa.heatMode == want else "the spa now reads heat mode %s" % spa.heatMode
+    return MenuJob("heat mode %s" % mode, steps, check=check)

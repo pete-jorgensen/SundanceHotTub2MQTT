@@ -72,6 +72,10 @@ RECONNECT_BACKOFF_START = 5 #s before the 2nd reconnect attempt; doubles per fai
 RECONNECT_BACKOFF_MAX = 60 #s cap, so an hour-long outage costs ~60 attempts, not ~3000
 FILTER_DAYS_KEY = 250 #UNKOWN_FIELD_3 = this XOR the FC days: 250 at FC 0, 238 / 228 / 210 at FC 20 / 30 / 40
 IDLE_SECONDS = 8 #no press on the bus for this long and the panel is home (it times out in ~5 s)
+# ... except inside an edit: a HEAT edit can stay open 9 s between presses, and its codes would be
+# taken for the key. So a CHANGED key counts only once it has held this long with no press.
+# The key changes once a day (the countdown) or on a UV save, so a minute's lag costs nothing.
+REKEY_SECONDS = 60
 
 
 def date_candidates(field, year):
@@ -186,6 +190,7 @@ class SundanceRS485(BalboaSpaWifi):
         # UV days (DECODING.md 3.12). So the UV days are learned whenever the panel must be home -
         # nobody has pressed anything for IDLE_SECONDS - and every state is decoded with them.
         self.uvDays = -1
+        self._uvCandidate = None     # (code, since): a home-screen code that differs from the key
         self.panelState = -1
         self.lastPressAt = 0.0
         # Kept so nothing the frames carry is thrown away (DECODING.md 3.8): the decoded fields,
@@ -509,8 +514,17 @@ class SundanceRS485(BalboaSpaWifi):
         displayText = data[DISPLAY_FIELD]
         # DISPLAY_FIELD = panel state XOR the UV days (DECODING.md 3.12). Values such as
         # 130-132 with the panel idle are the UV days alone, counting down.
-        if time.time() - self.lastPressAt > IDLE_SECONDS and not (self.menuJobs and self.menuJobs[0].started):
-            self.uvDays = displayText
+        now = time.time()
+        if now - self.lastPressAt > IDLE_SECONDS and not (self.menuJobs and self.menuJobs[0].started):
+            if self.uvDays < 0 or displayText == self.uvDays:
+                self.uvDays, self._uvCandidate = displayText, None
+            elif self._uvCandidate is None or self._uvCandidate[0] != displayText:
+                self._uvCandidate = (displayText, now)
+            elif now - self._uvCandidate[1] >= REKEY_SECONDS:
+                self.log.info("UV days (display key) %d -> %d", self.uvDays, displayText)
+                self.uvDays, self._uvCandidate = displayText, None
+        else:
+            self._uvCandidate = None
         panelState = displayText ^ self.uvDays if self.uvDays >= 0 else -1
         heatMode = data[HEAT_MODE_FIELD]
 
@@ -763,13 +777,14 @@ class SundanceRS485(BalboaSpaWifi):
         self._queue_menu_job(panel_menu.service_job(name, days, self.uvDays))
 
     async def set_heat_mode(self, mode):
-        """AUTO / ECO / DAY. Presses nothing: the HEAT edit has not been recorded (panel_menu).
-
-        Already in that mode: says so in menuStatus. Any change: panel_menu.NotObserved, with
-        the missing capture named. ValueError for an unknown mode or an unread f6."""
-        if panel_menu.heat_mode_job(mode, self.heatMode) is None:
+        """AUTO / ECO / DAY through the HEAT menu. Already in that mode: says so in menuStatus
+        and presses nothing. ValueError for an unknown mode or an unread f6."""
+        job = panel_menu.heat_mode_job(mode, self.heatMode)
+        if job is None:
             self.menuStatus = "done: heat mode is already %s; nothing pressed" % self.heatModeText
             self.log.info("Panel menu: %s", self.menuStatus)
+        else:
+            self._queue_menu_job(job)
 
     async def parse_CA_light_status_update(self, data):
         """Parse a status update from the spa.
